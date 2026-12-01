@@ -10,6 +10,7 @@
  * Node Built-in Modules
  */
 import * as fs from 'fs';
+import * as path from 'path';
 
 /**
  * Return the URL for a given asset
@@ -36,4 +37,25 @@ export function fileExist(filename: string): boolean {
   } catch (err) {
     return false;
   }
+}
+
+/**
+ * Test whether a target path resolves to a location inside a base directory.
+ *
+ * Both arguments are resolved to absolute paths first, so this is safe against
+ * `..` segments, absolute overrides, and relative inputs. The base directory
+ * itself is not considered "inside" (a directory is not a file within itself).
+ *
+ * Use this to contain any filesystem access whose path comes from user input or
+ * from a database document a user can write (e.g. an asset's stored `path`).
+ *
+ * @export
+ * @param {string} baseDir  The directory the target must stay within
+ * @param {string} targetPath  The path to validate
+ * @returns {boolean} true when targetPath is strictly inside baseDir
+ */
+export function isPathInside(baseDir: string, targetPath: string): boolean {
+  const resolvedBase = path.resolve(baseDir);
+  const resolvedTarget = path.resolve(targetPath);
+  return resolvedTarget.startsWith(resolvedBase + path.sep);
 }
