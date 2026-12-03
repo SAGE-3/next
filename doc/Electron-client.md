@@ -2,7 +2,7 @@
 
 ### Capture Presentation Slide
 
-When someone presents slides in a Zoom meeting, the SAGE3 client can put each slide on the board you are viewing in one click: choose **Capture Presentation Slide** in the SAGE3 menu bar (tray) icon's menu. The command is available only while a board is open.
+When someone presents slides in a Zoom meeting, the SAGE3 client can put each slide on the board you are viewing in one click: choose **Capture Presentation Slide** in the SAGE3 menu bar (tray) icon's menu. The command is available only while a board is open. It needs a server with this feature: on an older server, the client says that the server must be updated.
 
 ![Captured slides on a board, each with a note giving its number and title](images/electron-client/capture-presentation-slide.jpg)
 
