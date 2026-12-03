@@ -209,6 +209,9 @@ export const PasteHandler = (props: PasteProps): JSX.Element => {
         finish('Could not add the capture', 'error', error instanceof Error ? error.message : undefined);
       }
     });
+    // Tell the client this page handles captures: against an older server, which never
+    // says so, the client explains that the server must be updated
+    window.electron.send('capture-ready', true);
     return () => window.electron.removeAllListeners('captured-window');
   }, [props.roomId, props.boardId, auth?.provider]);
 

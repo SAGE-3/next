@@ -22,6 +22,18 @@ import { updateLandingPage, dialogUserTextInput, checkServerIsSage, takeScreensh
 let tray = null;
 let trayMenu = null;
 let canCapture = false;
+// Whether the page said it handles captures: an older server's web app never does
+let serverCaptures = false;
+
+/**
+ * Remember whether the server's web app handles captures ('capture-ready' from the page).
+ * Reset when a new page is loaded, which can be another, older server.
+ *
+ * @param {boolean} supported
+ */
+function setCaptureSupported(supported) {
+  serverCaptures = supported;
+}
 
 /**
  * Enable the tray's Capture Presentation Slide only while the window shows a board
@@ -65,6 +77,15 @@ function buildSageMenu(window, commander) {
         label: 'Capture Presentation Slide',
         enabled: canCapture,
         click() {
+          // The web app adds the capture to the board: an older server would silently drop it
+          if (!serverCaptures) {
+            dialog.showMessageBox(window, {
+              type: 'info',
+              message: 'This server cannot add captures',
+              detail: 'Capture Presentation Slide needs a newer version of the SAGE3 server. Ask its administrator to update it.',
+            });
+            return;
+          }
           captureZoomWindow(window);
         },
       },
@@ -557,4 +578,4 @@ function buildMenu(window, commander) {
   electron.Menu.setApplicationMenu(electron.Menu.buildFromTemplate(menu));
 }
 
-export { buildMenu, setCaptureEnabled };
+export { buildMenu, setCaptureEnabled, setCaptureSupported };

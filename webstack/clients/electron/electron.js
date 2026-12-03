@@ -42,7 +42,7 @@ const version = pkg.version;
 import { checkServerIsSage, myParseInt, takeScreenshot, updateLandingPage, isBoardURL } from './src/utils.js';
 
 // MenuBuilder
-import { buildMenu, setCaptureEnabled } from './src/menuBuilder.js';
+import { buildMenu, setCaptureEnabled, setCaptureSupported } from './src/menuBuilder.js';
 
 // Stores
 import windowStore from './src/windowstore.js';
@@ -541,6 +541,8 @@ function createWindow() {
   // full loads and the web app's own route changes
   mainWindow.webContents.on('did-navigate', (event, url) => setCaptureEnabled(isBoardURL(url)));
   mainWindow.webContents.on('did-navigate-in-page', (event, url) => setCaptureEnabled(isBoardURL(url)));
+  // A newly loaded page has to say again that it handles captures (it can be an older server)
+  mainWindow.webContents.on('did-navigate', () => setCaptureSupported(false));
 
   // Did navigate event
   mainWindow.webContents.on('did-navigate', (event, url) => {
@@ -956,6 +958,11 @@ function createWindow() {
   // Request for a screenshot from the web client
   ipcMain.on('take-screenshot', () => {
     takeScreenshot(mainWindow);
+  });
+
+  // The board page handles the tray's Capture Presentation Slide (servers with the feature)
+  ipcMain.on('capture-ready', () => {
+    setCaptureSupported(true);
   });
 
   // Request from user for Client Info

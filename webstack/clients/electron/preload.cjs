@@ -22,6 +22,7 @@ const validChannels = [
   'close-connect-page',
   'take-screenshot',
   'captured-window',
+  'capture-ready',
   'streamview',
   'streamview_stop',
   'paint',
