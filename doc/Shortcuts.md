@@ -33,6 +33,12 @@
 | Last page                | 0 key                                      |                                              |
 | Add a page               | \+ key                                     |                                              |
 | Remove a page            | \- key                                     |                                              |
+| **DeepZoomImage**            |                                            |                                              |
+| Zoom to 100%             | 1 key                                      | one image pixel per screen pixel             |
+| Show whole image         | 0 key                                      | also resets rotation and flip                |
+| Rotate right / left      | R / Shift + R                              |                                              |
+| Flip                     | F key                                      |                                              |
+| Zoom in / out at a point | Click / Shift + click                      |                                              |
 | **Stickie**                  |                                            |                                              |
 | Shift-Tab                | opens another stickie                      | Opens to the right                           |
 | Escape                   | leaves the note                            | Deselects the stickie                        |

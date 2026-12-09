@@ -8,3 +8,5 @@
 
 export * from './SAGECollection';
 export * from './SAGERouter';
+export * from './permissions';
+export * from './asset-rules';

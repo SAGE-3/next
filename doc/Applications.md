@@ -202,12 +202,43 @@ A tabular viewer for CSV files. The table is rendered using virtualization for e
 
 > *Opens automatically when a large image is uploaded and processed into DeepZoom format.*
 
-A viewer for DeepZoom images -- a tiled format for displaying extremely large, high-resolution images efficiently. Large images uploaded to the asset manager are processed and converted to DeepZoom format automatically. Pan and zoom smoothly through the image at any scale.
+A viewer for DeepZoom images -- a tiled format for displaying extremely large, high-resolution images efficiently. Large images uploaded to the asset manager are processed and converted to DeepZoom format automatically. Pan and zoom smoothly through the image at any scale. The title shows the file name and the image size in pixels.
 
-<!-- TODO: Screenshot of DeepZoomImage app -->
 ![DeepZoomImage](images/applications/applications_deepzoomimage.jpeg)
 
-**Toolbar:** Default toolbar only (Zoom to App, Duplicate, Close).
+*A 57,844 x 55,320 pixel image of the Orion Nebula, zoomed to 33%, with the overview window in the top right corner and the app toolbar below.*
+
+**Shared view:** the zoom, position, rotation, flip and overview window are shared: when anyone moves through the image, everyone viewing the board follows.
+
+**Mouse:** the wheel zooms in and out around the pointer, a click zooms in on the clicked point (**Shift** + click zooms out), and a drag pans the image. This works at any board zoom level. In lasso mode the image ignores the mouse, so a selection can start over it.
+
+**Overview:** a small window in the corner shows the whole image, with a rectangle marking the part on screen. The **Overview** button shows or hides it.
+
+**Snapshot:** saves the part of the image on screen as a PNG in the asset manager, named after the image with the date and time, and opens it in an **ImageViewer** to the right of the app, at the same width.
+
+**Keyboard:** select the app, then with the pointer over it use **1** to zoom to 100% (one image pixel per screen pixel), **0** to show the whole image upright and not flipped, **R** to rotate right (**Shift** + **R** to rotate left), and **F** to flip.
+
+| Name | Type | Icon | Description |
+|------|------|------|-------------|
+| Zoom Out | Button | <img src="icons/applications/MdZoomOut.svg" width="20" /> | Zoom out of the image |
+| Zoom level | Button | | Current zoom, where 100% is one image pixel per screen pixel. Click it to zoom to 100% |
+| Zoom In | Button | <img src="icons/applications/MdZoomIn.svg" width="20" /> | Zoom into the image |
+| Show Whole Image | Button | <img src="icons/applications/MdZoomOutMap.svg" width="20" /> | Fit the whole image in the window, and reset rotation and flip |
+| Rotate Left | Button | <img src="icons/applications/MdRotateLeft.svg" width="20" /> | Rotate the image 90° counterclockwise |
+| Rotate Right | Button | <img src="icons/applications/MdRotateRight.svg" width="20" /> | Rotate the image 90° clockwise |
+| Flip | Button | <img src="icons/applications/MdFlip.svg" width="20" /> | Mirror the image left to right |
+| Overview | Toggle | <img src="icons/applications/MdMap.svg" width="20" /> | Show or hide the overview window |
+| Snapshot | Button | <img src="icons/applications/MdCameraAlt.svg" width="20" /> | Save the current view as an image and open it next to the app |
+| Download | Button | <img src="icons/applications/MdFileDownload.svg" width="20" /> | Download the DZI file |
+
+**Several images:** select several DeepZoomImage apps together to get a toolbar that acts on all of them, for example to compare images of the same scene.
+
+| Name | Type | Icon | Description |
+|------|------|------|-------------|
+| Zoom Out | Button | <img src="icons/applications/MdZoomOut.svg" width="20" /> | Zoom out of every image |
+| Zoom In | Button | <img src="icons/applications/MdZoomIn.svg" width="20" /> | Zoom into every image |
+| Show Whole Images | Button | <img src="icons/applications/MdZoomOutMap.svg" width="20" /> | Fit each image in its window, and reset rotation and flip |
+| Match Views | Button | <img src="icons/applications/MdSync.svg" width="20" /> | Give every image the zoom, position, rotation and flip of the first image in the selection |
 
 ---
 
