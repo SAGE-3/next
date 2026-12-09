@@ -103,6 +103,9 @@ function AppComponent(props: DeepZoomImageApp): JSX.Element {
         tileSources: apiUrls.assets.getAssetById(file.data.file),
         // setup for CORS
         crossOriginPolicy: 'Anonymous',
+        // Draw with a 2D canvas, as before OpenSeadragon 5. The new default (WebGL) uses
+        // two contexts per app (view + navigator) and browsers only allow about 16 per page.
+        drawer: 'canvas',
       });
 
       // Handler when dataset is loaded
