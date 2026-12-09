@@ -7,23 +7,24 @@
  */
 
 import { useEffect, useMemo, useState, useRef } from 'react';
-import { Box, Button, ButtonGroup, Input, Text, Tooltip, useColorModeValue, useToast } from '@chakra-ui/react';
+import { Box, Button, ButtonGroup, Tooltip, useColorModeValue, useToast } from '@chakra-ui/react';
 import OpenSeadragon from 'openseadragon';
 import { throttle } from 'throttle-debounce';
+import { format } from 'date-fns/format';
 import {
   MdCameraAlt,
   MdFileDownload,
+  MdFlip,
   MdMap,
   MdRotateLeft,
   MdRotateRight,
-  MdStraighten,
   MdSync,
   MdZoomIn,
   MdZoomOut,
   MdZoomOutMap,
 } from 'react-icons/md';
 
-import { useAssetStore, useAppStore, useUser, apiUrls, downloadFile } from '@sage3/frontend';
+import { useAssetStore, useAppStore, useUIStore, useUser, apiUrls, downloadFile } from '@sage3/frontend';
 import { Asset } from '@sage3/shared/types';
 
 import { DeepZoomImageApp } from './index';
@@ -35,10 +36,11 @@ const viewers = new Map<string, OpenSeadragon.Viewer>();
 
 // Send the view to the server at most every 100 ms while zooming and panning
 const SYNC_RATE = 100;
+// Zoom factors of a click and of a wheel step (the defaults of OpenSeadragon)
+const CLICK_ZOOM = 2;
+const WHEEL_ZOOM = 1.2;
 // Zoom factor of the toolbar buttons
 const ZOOM_STEP = 1.5;
-// Widest scale bar, in screen pixels
-const SCALEBAR_WIDTH = 150;
 
 // The viewer of an app, once its image is loaded
 function openViewer(id: string): OpenSeadragon.Viewer | undefined {
@@ -63,28 +65,18 @@ async function captureView(v: OpenSeadragon.Viewer): Promise<Blob> {
   });
 }
 
+// Show the whole image, upright and not flipped. The rotation is reset first: the fit depends on it.
+// The caller also resets the shared rotation and flip
+function showWhole(v: OpenSeadragon.Viewer) {
+  v.viewport.setRotation(0);
+  v.viewport.setFlip(false);
+  v.viewport.goHome();
+}
+
 // Zoom in or out around the center of the view
 function zoomBy(v: OpenSeadragon.Viewer, factor: number) {
   v.viewport.zoomBy(factor);
   v.viewport.applyConstraints();
-}
-
-// Length for the scale bar: a round number (1, 2 or 5 x 10^n) that fits in SCALEBAR_WIDTH.
-// imageZoom is screen pixels per image pixel, pixelSize is microns per image pixel (0: unknown)
-function scaleBar(imageZoom: number, pixelSize: number): { width: number; label: string } {
-  const unit = pixelSize > 0 ? pixelSize : 1;
-  const max = (SCALEBAR_WIDTH / imageZoom) * unit;
-  const pow = Math.pow(10, Math.floor(Math.log10(max)));
-  const length = ([5, 2, 1].find((n) => n * pow <= max) || 1) * pow;
-  const short = (n: number) => parseFloat(n.toPrecision(3)).toLocaleString();
-  let label = short(length) + ' px';
-  if (pixelSize > 0) {
-    if (length < 1) label = short(length * 1000) + ' nm';
-    else if (length < 1000) label = short(length) + ' µm';
-    else if (length < 1000000) label = short(length / 1000) + ' mm';
-    else label = short(length / 1000000) + ' m';
-  }
-  return { width: (length / unit) * imageZoom, label };
 }
 
 /* App component for DeepZoomImage */
@@ -98,11 +90,13 @@ function AppComponent(props: DeepZoomImageApp): JSX.Element {
   const [file, setFile] = useState<Asset>();
   // Keep handle to the viewer
   const viewer = useRef<OpenSeadragon.Viewer>();
-  // Widths of the image and of the view in pixels, known once the image is loaded
-  const [imageWidth, setImageWidth] = useState(0);
-  const [viewWidth, setViewWidth] = useState(0);
+  // The image is loaded
+  const [ready, setReady] = useState(false);
   // me me me
   const { user } = useUser();
+
+  // Selecting several apps by dragging on the board
+  const lassoMode = useUIStore((state) => state.lassoMode);
 
   // Chakra Color Mode for grid color
   const bgColor = useColorModeValue('white', 'black');
@@ -151,8 +145,12 @@ function AppComponent(props: DeepZoomImageApp): JSX.Element {
     const v = viewer.current;
     if (!v || !v.isOpen()) return;
     v.viewport.setRotation(s.rotation || 0);
-    if (v.navigator) v.navigator.element.style.display = s.showNavigator === false ? 'none' : '';
-  }, [s.rotation, s.showNavigator, imageWidth]);
+    v.viewport.setFlip(!!s.flipped);
+    // setVisible also redraws the overview, which is stale after being hidden.
+    // Only call it on a change: hiding twice would make it remember 'hidden' as the shown style
+    const show = s.showNavigator !== false;
+    if (v.navigator && show !== (v.navigator.element.style.display !== 'none')) v.navigator.setVisible(show);
+  }, [s.rotation, s.flipped, s.showNavigator, ready]);
 
   useEffect(() => {
     if (file && !viewer.current) {
@@ -162,8 +160,11 @@ function AppComponent(props: DeepZoomImageApp): JSX.Element {
         id: 'zoom_' + props._id,
         // icons for the library
         prefixUrl: '/images/',
-        // show the little overview window (auto-hides)
+        // show the little overview window
         showNavigator: true,
+        // keep it visible: it used to fade out when the pointer left the image,
+        // so showing it from the toolbar looked like nothing happened
+        navigatorAutoFade: false,
         // remove the navigation button bar
         showNavigationControl: false,
         // minimum dimension of the viewport, here allows half size
@@ -184,6 +185,49 @@ function AppComponent(props: DeepZoomImageApp): JSX.Element {
       });
       viewers.set(props._id, viewer.current);
 
+      // The board is zoomed with a CSS scale, which OpenSeadragon does not know about: it gets
+      // mouse positions in screen pixels and reads them as its own unscaled pixels, so a click
+      // zooms on the wrong point and a drag does not follow the pointer. Redo the mouse
+      // actions here with the positions corrected by the board scale.
+      const v = viewer.current;
+      const pointAt = (position: OpenSeadragon.Point) => v.viewport.pointFromPixel(position.times(1 / useUIStore.getState().scale), true);
+      v.addHandler('canvas-click', (e: OpenSeadragon.CanvasClickEvent) => {
+        e.preventDefaultAction = true;
+        if (!e.quick) return;
+        v.viewport.zoomBy(e.shift ? 1 / CLICK_ZOOM : CLICK_ZOOM, pointAt(e.position));
+        v.viewport.applyConstraints();
+      });
+      v.addHandler('canvas-scroll', (e: OpenSeadragon.CanvasScrollEvent) => {
+        e.preventDefaultAction = true;
+        v.viewport.zoomBy(Math.pow(WHEEL_ZOOM, e.scroll), pointAt(e.position));
+        v.viewport.applyConstraints();
+      });
+      // Keys: 0 for the whole image, 1 for 100%, and r (rotate) and f (flip) go to the shared state
+      // instead of changing only my view
+      v.addHandler('canvas-key', (e: OpenSeadragon.CanvasKeyEvent) => {
+        const key = e.originalEvent as KeyboardEvent;
+        if (key.ctrlKey || key.altKey || key.metaKey) return;
+        if (key.code === 'Digit0') {
+          e.preventDefaultAction = true;
+          showWhole(v);
+          updateState(props._id, { rotation: 0, flipped: false });
+        } else if (key.code === 'Digit1') {
+          v.viewport.zoomTo(v.viewport.imageToViewportZoom(1));
+        } else if (key.code === 'KeyR') {
+          e.preventDefaultAction = true;
+          const angle = key.shiftKey ? -90 : 90;
+          updateState(props._id, { rotation: (Math.round(v.viewport.getRotation()) + angle + 360) % 360 });
+        } else if (key.code === 'KeyF') {
+          e.preventDefaultAction = true;
+          updateState(props._id, { flipped: !v.viewport.getFlip() });
+        }
+      });
+      v.addHandler('canvas-drag', (e: OpenSeadragon.CanvasDragEvent) => {
+        e.preventDefaultAction = true;
+        v.viewport.panBy(v.viewport.deltaPointsFromPixels(e.delta.times(-1 / useUIStore.getState().scale)));
+        v.viewport.applyConstraints();
+      });
+
       // Handler when dataset is loaded
       viewer.current.addHandler('open', (e: OpenSeadragon.OpenEvent) => {
         // @ts-expect-error source missing dimensions
@@ -194,14 +238,11 @@ function AppComponent(props: DeepZoomImageApp): JSX.Element {
         // Reset the view
         e.eventSource.viewport.zoomTo(s.zoomLevel);
         e.eventSource.viewport.panTo(new OpenSeadragon.Point(s.zoomCenter[0], s.zoomCenter[1]));
-        // Sizes for the scale bar
-        setImageWidth(imginfo.w);
-        setViewWidth(e.eventSource.viewport.getContainerSize().x);
+        setReady(true);
         // Interaction handlers
         e.eventSource.addHandler('zoom', sendView);
         e.eventSource.addHandler('pan', sendView);
       });
-      viewer.current.addHandler('resize', (e: OpenSeadragon.ResizeEvent) => setViewWidth(e.newContainerSize.x));
     }
   }, [file]);
 
@@ -215,23 +256,19 @@ function AppComponent(props: DeepZoomImageApp): JSX.Element {
     };
   }, []);
 
-  // Screen pixels per image pixel (a zoom level of 1 fits the image width in the view)
-  const imageZoom = imageWidth ? (s.zoomLevel * viewWidth) / imageWidth : 0;
-  const bar = s.showScalebar && imageZoom > 0 ? scaleBar(imageZoom, s.pixelSize || 0) : null;
-
   return (
     <AppWindow app={props}>
-      <Box position="relative" width="100%" height="100%">
-        <Box id={'zoom_' + props._id} roundedBottom="md" bg={bgColor} width="100%" height="100%" p={2}></Box>
-        {bar && (
-          <Box position="absolute" left={4} bottom={4} px={2} pb={1} bg="blackAlpha.700" color="white" rounded="sm" pointerEvents="none">
-            <Text fontSize="sm" textAlign="center" whiteSpace="nowrap">
-              {bar.label}
-            </Text>
-            <Box width={bar.width + 'px'} height="6px" border="2px solid white" borderTop="none"></Box>
-          </Box>
-        )}
-      </Box>
+      {/* OpenSeadragon turns pointer events back on for its own elements, so the app window cannot
+          switch them off during a board selection: the viewer took the drag. Force them off here. */}
+      <Box
+        id={'zoom_' + props._id}
+        roundedBottom="md"
+        bg={bgColor}
+        width="100%"
+        height="100%"
+        p={2}
+        sx={lassoMode ? { '&, & *': { pointerEvents: 'none !important' } } : undefined}
+      ></Box>
     </AppWindow>
   );
 }
@@ -247,22 +284,17 @@ function ToolbarComponent(props: DeepZoomImageApp): JSX.Element {
   const toast = useToast();
   // A snapshot is being made
   const [capturing, setCapturing] = useState(false);
-  // Size of an image pixel, as typed
-  const [pixelSize, setPixelSize] = useState(s.pixelSize ? String(s.pixelSize) : '');
-  useEffect(() => {
-    if (Number(pixelSize) !== (s.pixelSize || 0)) setPixelSize(s.pixelSize ? String(s.pixelSize) : '');
-  }, [s.pixelSize]);
 
   // Current zoom: 100% is one image pixel per screen pixel
   const percent = viewer ? Math.round(viewer.viewport.viewportToImageZoom(s.zoomLevel) * 100) : 0;
   const showNavigator = s.showNavigator !== false;
 
-  const rotate = (angle: number) => updateState(props._id, { rotation: ((s.rotation || 0) + angle + 360) % 360 });
-  const changePixelSize = (value: string) => {
-    setPixelSize(value);
-    const size = Number(value);
-    if (!isNaN(size) && size >= 0) updateState(props._id, { pixelSize: size });
+  const resetView = () => {
+    if (!viewer) return;
+    showWhole(viewer);
+    updateState(props._id, { rotation: 0, flipped: false });
   };
+  const rotate = (angle: number) => updateState(props._id, { rotation: ((s.rotation || 0) + angle + 360) % 360 });
 
   // Save the current view as an image asset and open it to the right of the app
   const snapshot = async () => {
@@ -270,7 +302,9 @@ function ToolbarComponent(props: DeepZoomImageApp): JSX.Element {
     setCapturing(true);
     try {
       const blob = await captureView(viewer);
-      const name = (file?.data.originalfilename || 'zoom').replace(/\.dzi$/i, '') + '-snapshot.png';
+      // A name per snapshot: image name, date and time
+      const dt = format(new Date(), 'yyyy-MM-dd-HH:mm:ss');
+      const name = (file?.data.originalfilename || 'zoom').replace(/\.dzi$/i, '') + '-' + dt + '.png';
       const fd = new FormData();
       fd.append('files', new File([blob], name, { type: 'image/png' }));
       fd.append('room', props.data.roomId);
@@ -309,7 +343,7 @@ function ToolbarComponent(props: DeepZoomImageApp): JSX.Element {
             <MdZoomOut size="16px" />
           </Button>
         </Tooltip>
-        <Tooltip placement="top" hasArrow={true} label={'Zoom to 100% (actual pixels)'} openDelay={400}>
+        <Tooltip placement="top" hasArrow={true} label={'Zoom to 100%, actual pixels (1)'} openDelay={400}>
           <Button onClick={() => viewer && viewer.viewport.zoomTo(viewer.viewport.imageToViewportZoom(1))} minW="52px">
             {percent ? percent.toLocaleString() + '%' : '-'}
           </Button>
@@ -319,8 +353,8 @@ function ToolbarComponent(props: DeepZoomImageApp): JSX.Element {
             <MdZoomIn size="16px" />
           </Button>
         </Tooltip>
-        <Tooltip placement="top" hasArrow={true} label={'Show Whole Image'} openDelay={400}>
-          <Button onClick={() => viewer && viewer.viewport.goHome()}>
+        <Tooltip placement="top" hasArrow={true} label={'Show Whole Image, Reset Rotation and Flip (0)'} openDelay={400}>
+          <Button onClick={resetView}>
             <MdZoomOutMap size="16px" />
           </Button>
         </Tooltip>
@@ -332,9 +366,14 @@ function ToolbarComponent(props: DeepZoomImageApp): JSX.Element {
             <MdRotateLeft size="16px" />
           </Button>
         </Tooltip>
-        <Tooltip placement="top" hasArrow={true} label={'Rotate Right'} openDelay={400}>
+        <Tooltip placement="top" hasArrow={true} label={'Rotate Right (r)'} openDelay={400}>
           <Button onClick={() => rotate(90)}>
             <MdRotateRight size="16px" />
+          </Button>
+        </Tooltip>
+        <Tooltip placement="top" hasArrow={true} label={'Flip (f)'} openDelay={400}>
+          <Button onClick={() => updateState(props._id, { flipped: !s.flipped })}>
+            <MdFlip size="16px" />
           </Button>
         </Tooltip>
       </ButtonGroup>
@@ -345,27 +384,7 @@ function ToolbarComponent(props: DeepZoomImageApp): JSX.Element {
             <MdMap size="16px" />
           </Button>
         </Tooltip>
-        <Tooltip placement="top" hasArrow={true} label={s.showScalebar ? 'Hide Scale Bar' : 'Show Scale Bar'} openDelay={400}>
-          <Button variant={s.showScalebar ? 'solid' : 'outline'} onClick={() => updateState(props._id, { showScalebar: !s.showScalebar })}>
-            <MdStraighten size="16px" />
-          </Button>
-        </Tooltip>
       </ButtonGroup>
-      {s.showScalebar && (
-        <Tooltip placement="top" hasArrow={true} label={'Size of an image pixel in microns (empty: scale bar in pixels)'} openDelay={400}>
-          <Input
-            size="xs"
-            width="70px"
-            ml={1}
-            type="number"
-            min={0}
-            step="any"
-            placeholder="µm/pixel"
-            value={pixelSize}
-            onChange={(e) => changePixelSize(e.target.value)}
-          />
-        </Tooltip>
-      )}
 
       <ButtonGroup isAttached size="xs" colorScheme="teal" ml={1}>
         <Tooltip placement="top" hasArrow={true} label={'Snapshot of the View as an Image'} openDelay={400}>
@@ -401,7 +420,13 @@ const GroupedToolbarComponent = (props: { apps: DeepZoomImageApp[] }) => {
     });
   };
 
-  // Give all the apps the view of the first one: zoom, position and rotation
+  // Show the whole image in all the apps, upright and not flipped
+  const resetViews = () => {
+    forEachViewer(showWhole);
+    updateStateBatch(props.apps.map((app) => ({ id: app._id, updates: { rotation: 0, flipped: false } })));
+  };
+
+  // Give all the apps the view of the first one: zoom, position, rotation and flip
   const matchViews = () => {
     const first = props.apps[0].data.state;
     forEachViewer((v) => {
@@ -409,7 +434,7 @@ const GroupedToolbarComponent = (props: { apps: DeepZoomImageApp[] }) => {
       v.viewport.panTo(new OpenSeadragon.Point(first.zoomCenter[0], first.zoomCenter[1]));
     });
     const ps: Array<{ id: string; updates: Partial<AppState> }> = [];
-    props.apps.forEach((app) => ps.push({ id: app._id, updates: { rotation: first.rotation || 0 } }));
+    props.apps.forEach((app) => ps.push({ id: app._id, updates: { rotation: first.rotation || 0, flipped: !!first.flipped } }));
     updateStateBatch(ps);
   };
 
@@ -425,8 +450,8 @@ const GroupedToolbarComponent = (props: { apps: DeepZoomImageApp[] }) => {
           <MdZoomIn size="16px" />
         </Button>
       </Tooltip>
-      <Tooltip placement="top" hasArrow={true} label={'Show Whole Images'} openDelay={400}>
-        <Button onClick={() => forEachViewer((v) => v.viewport.goHome())}>
+      <Tooltip placement="top" hasArrow={true} label={'Show Whole Images, Reset Rotation and Flip'} openDelay={400}>
+        <Button onClick={resetViews}>
           <MdZoomOutMap size="16px" />
         </Button>
       </Tooltip>
