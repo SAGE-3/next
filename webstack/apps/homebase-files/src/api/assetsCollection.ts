@@ -22,8 +22,9 @@ import express from 'express';
 
 // SAGE3 modules
 import { AssetSchema, ExtraVideoType, ExtraImageType } from '@sage3/shared/types';
-import { getStaticAssetUrl, SAGE3Collection, sageRouter } from '@sage3/backend';
+import { CollectionWrite, getStaticAssetUrl, SAGE3Collection, checkAssetWrite, sageRouter } from '@sage3/backend';
 import { isPDF, isImage, isGIF, isVideo } from '@sage3/shared';
+import { SBAuthSchema } from '@sage3/sagebase';
 
 // Queue for tasks
 import { PDFProcessor, ImageProcessor, MetadataProcessor } from '../processors';
@@ -40,6 +41,13 @@ class SAGE3AssetsCollection extends SAGE3Collection<AssetSchema> {
     super('ASSETS', { file: '', room: '', owner: '' });
     const router = sageRouter<AssetSchema>(this);
     this.httpRouter = router;
+  }
+
+  // Rules for the generic REST and WebSocket writes (see checkAssetWrite).
+  // The server owns asset fields (path/destination/file/owner/...); clients
+  // may only read and delete, never create or modify through the generic routes.
+  public override checkWrite(write: CollectionWrite, auth: SBAuthSchema): string | undefined {
+    return checkAssetWrite(write, auth);
   }
 
   public async initialize(clear?: boolean, ttl?: number): Promise<void> {

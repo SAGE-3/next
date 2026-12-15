@@ -26,6 +26,7 @@ import { config } from '../config';
 import { AssetsCollection } from './assetsCollection';
 // SSRF-safe fetch of user-provided URLs
 import { fetchPublicURL } from './fetch-public';
+import { isPathInside } from '@sage3/backend';
 import { createRateLimiter } from '@sage3/sagebase';
 
 /**
@@ -74,7 +75,17 @@ export function FilesRouter(): express.Router {
     const key = uuidv5(params.id, config.namespace);
     // if it matches the passed token, send the file
     if (data && key === params.token) {
-      res.status(200).download(path.resolve(data.data.path), data.data.originalfilename);
+      // Containment check: only serve files that live inside the assets folder.
+      // Asset documents are stored data and their `path` is not a trusted value
+      // on its own, so a crafted path (e.g. ../keys/jwt_private.pem, /app/sage3-prod.hjson,
+      // /proc/self/environ) must not escape the assets directory (issue #1465).
+      const filePath = path.resolve(data.data.path);
+      if (!isPathInside(path.resolve(config.public), filePath)) {
+        console.warn('Files> refused out-of-bounds asset download', params.id, data.data.path);
+        res.status(403).send({ success: false });
+        return;
+      }
+      res.status(200).download(filePath, data.data.originalfilename);
     } else {
       res.status(500).send({ success: false });
     }
