@@ -83,6 +83,12 @@ mkdir -p "$C/traefik/certs"
 cp configurations/traefik/traefik.yml configurations/traefik/dynamic.yml "$C/traefik/"
 cp configurations/traefik/certs/README.md "$C/traefik/certs/"
 
+# livekit: SFU config for screensharing, mounted by the livekit-server service.
+# It holds no secret (that is LIVEKIT_API_SECRET in .env). The local-development
+# config (livekit-local.yaml, with its fixed dev secret) does not ship.
+mkdir -p "$C/livekit"
+cp configurations/livekit/livekit.yaml configurations/livekit/ADDING-LIVEKIT.md "$C/livekit/"
+
 # node: prod config template + key-generation tooling.
 # The generated keys themselves (*.pem, *.key, *.crt, token.json) NEVER ship.
 mkdir -p "$C/node/assets" "$C/node/plugins/uploads" "$C/node/keys"
