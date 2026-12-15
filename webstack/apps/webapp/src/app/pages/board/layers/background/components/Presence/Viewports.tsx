@@ -118,6 +118,7 @@ function UserViewport(props: UserViewportProps) {
 
   function handleTitlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (isGuest) return;
+    if (e.button !== 0) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     titleDragActiveRef.current = true;
@@ -127,6 +128,11 @@ function UserViewport(props: UserViewportProps) {
 
   function handleTitlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
     if (!titleDragActiveRef.current) return;
+    // Button already released but the pointerup was missed: end the drag
+    if (e.buttons === 0) {
+      finishTitleDrag(e);
+      return;
+    }
     const dx = (e.clientX - titleDragStartClientRef.current.x) / props.scale;
     const dy = (e.clientY - titleDragStartClientRef.current.y) / props.scale;
     const newX = titleDragStartPosRef.current.x + dx;
@@ -135,21 +141,19 @@ function UserViewport(props: UserViewportProps) {
     setPos2({ x: newX, y: newY });
   }
 
-  function handleTitlePointerUp(e: React.PointerEvent<HTMLDivElement>) {
+  // Ends the drag. Also bound to lostpointercapture and pointercancel: when the button is
+  // released away from this element its pointerup can be missed, but the capture is still lost.
+  // Saves the position of the last move, as lostpointercapture has no reliable coordinates.
+  // Safe to call more than once.
+  function finishTitleDrag(e: React.PointerEvent<HTMLDivElement>) {
     if (!titleDragActiveRef.current) return;
     titleDragActiveRef.current = false;
-    e.currentTarget.releasePointerCapture(e.pointerId);
-    const dx = (e.clientX - titleDragStartClientRef.current.x) / props.scale;
-    const dy = (e.clientY - titleDragStartClientRef.current.y) / props.scale;
-    const newX = titleDragStartPosRef.current.x + dx;
-    const newY = titleDragStartPosRef.current.y + dy;
-    setPos({ x: newX, y: newY });
-    setPos2({ x: newX, y: newY });
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     updatePresence(props.userId, {
       status: 'online',
       userId: props.userId,
       viewport: {
-        position: { x: newX, y: newY, z: props.viewport.position.z },
+        position: { x: pos.x, y: pos.y, z: props.viewport.position.z },
         size: props.viewport.size,
         selfUpdate: false,
       },
@@ -160,6 +164,7 @@ function UserViewport(props: UserViewportProps) {
 
   function handleCornerPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (isGuest) return;
+    if (e.button !== 0) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     cornerDragActiveRef.current = true;
@@ -171,6 +176,11 @@ function UserViewport(props: UserViewportProps) {
 
   function handleCornerPointerMove(e: React.PointerEvent<HTMLDivElement>) {
     if (!cornerDragActiveRef.current) return;
+    // Button already released but the pointerup was missed: end the resize
+    if (e.buttons === 0) {
+      finishCornerResize(e);
+      return;
+    }
     const ar = props.viewport.size.width / props.viewport.size.height;
     const dx = (e.clientX - cornerDragStartClientRef.current.x) / props.scale;
     const newW = Math.max(cornerDragStartSizeRef.current.width + dx, 400);
@@ -178,10 +188,11 @@ function UserViewport(props: UserViewportProps) {
     setSize2({ width: newW, height: newH });
   }
 
-  function handleCornerPointerUp(e: React.PointerEvent<HTMLDivElement>) {
+  // Ends the resize. Also bound to lostpointercapture and pointercancel (see finishTitleDrag).
+  function finishCornerResize(e: React.PointerEvent<HTMLDivElement>) {
     if (!cornerDragActiveRef.current) return;
     cornerDragActiveRef.current = false;
-    e.currentTarget.releasePointerCapture(e.pointerId);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     updatePresence(props.userId, {
       status: 'online',
       userId: props.userId,
@@ -214,7 +225,9 @@ function UserViewport(props: UserViewportProps) {
         }}
         onPointerDown={handleTitlePointerDown}
         onPointerMove={handleTitlePointerMove}
-        onPointerUp={handleTitlePointerUp}
+        onPointerUp={finishTitleDrag}
+        onPointerCancel={finishTitleDrag}
+        onLostPointerCapture={finishTitleDrag}
       >
         <Text align={'center'} fontSize={fontSize + 'px'} textColor={textColor} userSelect={'none'} noOfLines={1}>
           Viewport for {props.name}
@@ -239,7 +252,9 @@ function UserViewport(props: UserViewportProps) {
         }}
         onPointerDown={handleCornerPointerDown}
         onPointerMove={handleCornerPointerMove}
-        onPointerUp={handleCornerPointerUp}
+        onPointerUp={finishCornerResize}
+        onPointerCancel={finishCornerResize}
+        onLostPointerCapture={finishCornerResize}
       />
 
       {/* Box */}
