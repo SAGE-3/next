@@ -21,6 +21,8 @@ const validChannels = [
   'asynchronous-message',
   'close-connect-page',
   'take-screenshot',
+  'captured-window',
+  'capture-ready',
   'streamview',
   'streamview_stop',
   'paint',
