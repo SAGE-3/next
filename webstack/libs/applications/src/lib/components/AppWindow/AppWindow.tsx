@@ -284,6 +284,11 @@ export function AppWindow(props: WindowProps) {
 
   function handleDragPointerMove(e: React.PointerEvent<HTMLDivElement>) {
     if (!dragActiveRef.current) return;
+    // Button already released but the pointerup was missed: end the drag
+    if (e.buttons === 0) {
+      finishDrag(e);
+      return;
+    }
     const s = scaleRef.current;
     const dx = (e.clientX - dragStartClientRef.current.x) / s;
     const dy = (e.clientY - dragStartClientRef.current.y) / s;
@@ -300,10 +305,13 @@ export function AppWindow(props: WindowProps) {
     }
   }
 
-  function handleDragPointerUp(e: React.PointerEvent<HTMLDivElement>) {
+  // Ends the drag. Also bound to lostpointercapture and pointercancel: when the button is
+  // released away from this element its pointerup can be missed, but the capture is still lost.
+  // Safe to call more than once.
+  function finishDrag(e: React.PointerEvent<HTMLDivElement>) {
     if (!dragActiveRef.current) return;
     dragActiveRef.current = false;
-    e.currentTarget.releasePointerCapture(e.pointerId);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     setAppDragging(false);
 
     if (!appWasDraggedRef.current) return; // tap, no movement
@@ -338,6 +346,8 @@ export function AppWindow(props: WindowProps) {
 
   function handleResizePointerDown(e: React.PointerEvent<HTMLDivElement>, dir: ResizeDirection) {
     if (!canResizeNow) return;
+    // Only the primary button resizes, as for dragging
+    if (e.button !== 0) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     resizeActiveRef.current = true;
@@ -356,6 +366,11 @@ export function AppWindow(props: WindowProps) {
 
   function handleResizePointerMove(e: React.PointerEvent<HTMLDivElement>) {
     if (!resizeActiveRef.current) return;
+    // Button already released but the pointerup was missed: end the resize
+    if (e.buttons === 0) {
+      finishResize(e);
+      return;
+    }
     const s = scaleRef.current;
     const dir = resizeDirRef.current;
     const start = resizeStartRef.current;
@@ -409,10 +424,11 @@ export function AppWindow(props: WindowProps) {
     setAppWasDragged(true);
   }
 
-  function handleResizePointerUp(e: React.PointerEvent<HTMLDivElement>) {
+  // Ends the resize. Also bound to lostpointercapture and pointercancel (see finishDrag).
+  function finishResize(e: React.PointerEvent<HTMLDivElement>) {
     if (!resizeActiveRef.current) return;
     resizeActiveRef.current = false;
-    e.currentTarget.releasePointerCapture(e.pointerId);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     setAppDragging(false);
 
     update(props.app._id, {
@@ -661,7 +677,9 @@ export function AppWindow(props: WindowProps) {
             style={getResizeHandleStyle(dir, handlePixelSize)}
             onPointerDown={(e) => handleResizePointerDown(e, dir)}
             onPointerMove={handleResizePointerMove}
-            onPointerUp={handleResizePointerUp}
+            onPointerUp={finishResize}
+            onPointerCancel={finishResize}
+            onLostPointerCapture={finishResize}
           />
         ))}
 
@@ -714,7 +732,9 @@ export function AppWindow(props: WindowProps) {
           zIndex={3}
           onPointerDown={handleDragPointerDown}
           onPointerMove={handleDragPointerMove}
-          onPointerUp={handleDragPointerUp}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
+          onLostPointerCapture={finishDrag}
         />
       )}
 
